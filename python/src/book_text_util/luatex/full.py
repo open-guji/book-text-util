@@ -20,11 +20,16 @@ def paragraphs(ctx, layout):
     start／end：段首、段末所在的（第几个半叶, 列号）；mid_start：段从列中起（上一段在同列结束）。对开扫描图跳过版心列。"""
     L = ctx.L
     paras, cur = [], None
+    blank = 0                                       # 上一个有字的列之后、原书空着的列数
     for k, (page, half, page_cols, _mid) in enumerate(halves(ctx.ch.char, ctx.opts.pages, layout.spread_ncol)):
+        prev_col = 0
         for column in page_cols:
             cells = column.get("cells") or []
             if not cells:
+                blank += 1                          # char 里明列出来的空列
                 continue
+            blank += max(column["col"] - prev_col - 1, 0) if prev_col else 0   # 同半叶列号跳过的
+            prev_col = column["col"]
             seg = None
             for j, c in enumerate(cells):
                 i = L.index(c)
@@ -36,6 +41,8 @@ def paragraphs(ctx, layout):
                 if seg is None:
                     seg = (column, [])
                     cur["cols"].append(seg)
+                    cur.setdefault("blank_before", []).append(blank)
+                blank = 0
                 seg[1].append(c)
                 cur["end"] = (k, column["col"])
                 if i in L.breaks or j == len(cells) - 1 and cur.get("break_at_col_end"):
@@ -114,9 +121,16 @@ def paragraph_tex(ctx, para, n_char=None):
             pend_body.clear()
 
     prev_last = None
+    blank_before = para.get("blank_before") or [0] * len(cols)
     for ci, (_column, cells) in enumerate(cols):
         g0 = grid_of(cells[0]["a"])
         short = prev_last is not None and n_char and prev_last < n_char
+        blanks = blank_before[ci] if ci > 0 else 0     # 段内原书留了整列空白：照出空列
+        if blanks > 0:
+            flush_jz()
+            flush_body()
+            parts.append(r"\抬头[0]\空抬{}" * blanks)
+            short = True
         prev_last = max(grid_of(c["a"]) for c in cells)
         if ci > 0 and (indent_of(g0) < indent or short):
             # 段内提行抬头，或上一列没写满就换列（表文在抬头字前提行、平抬）：照原书在这里另起一列、定起格
@@ -216,7 +230,7 @@ def render(ctx, layout):
             out.append(marker)                     # 版心换卷名（\chapter 在正文里会出一列字）
         level = len(h["mark"]) if h else 0
         cmd = {2: r"\section", 3: r"\subsection"}.get(level) if ctx.opts.heading_style == "section" else None
-        if cmd and first_indent is None and not para["mid_start"]:
+        if cmd and first_indent is None and indent >= 0 and not para["mid_start"]:   # 抬头的标题走段落
             key = {2: "section-indent", 3: "subsection-indent"}[level]
             if sec_indent.get(level) != indent:    # 标题缩进照原书量（luatex-cn 缺省 1、2 格）
                 out.append(rf"\sectionSetup{{{key}={indent}}}")
