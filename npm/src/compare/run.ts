@@ -73,6 +73,9 @@ export async function runCompare(input: RunInput): Promise<CompareResult & { tar
         input.isVariant !== undefined ? Promise.resolve(input.isVariant) : loadVariantTest(),
     ]);
     if (!baseIndex) throw new Error('no-base-index' satisfies RunError);
+    // 套书（spec/07 §3.3a vol-collection-juan）：卷号只在 collection 内唯一，按卷号配对照本会配到别的 collection 的同号卷。
+    // 对照本还没有按 collection 分的版本，先不比（静默退回普通阅读），免得出错比对
+    if ((baseIndex as { text_layout?: { mode?: string } }).text_layout?.mode === 'vol-collection-juan') throw new Error('no-target' satisfies RunError);
     if (!targetIndex) throw new Error('no-target' satisfies RunError);
     const chapters = baseIndex.chapters;
     const at = chapters.findIndex((c) => c.file === base.chapter);

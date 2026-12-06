@@ -72,6 +72,11 @@ describe('runCompare：册无卷标题，按章名取几卷（全唐文自校本
         expect(juanOf({ juan: ['3', 6] })).toBeNull();
         expect(juanOf({})).toBeNull();
     });
+    it('套书（vol-collection-juan）不按卷号比，抛 no-target', async () => {
+        const t3 = { ...transport, getTextIndex: async (id: string) => (id === 'base' ? { text_layout: { mode: 'vol-collection-juan' }, chapters: [{ file: '003', title: '全上古三代文卷十二至卷十六、全秦文卷一', juan: [{ collection: 'shang', juan: [12, 16] }, { collection: 'qin', juan: [1, 1] }] }] } : { chapters: [{ file: '001', title: '卷一' }] }) };
+        await expect(runCompare({ transport: t3, base: { id: 'base', key: 'default', chapter: '003' }, target: { id: 'kanripo' }, cells: baseCells, isVariant: null })).rejects.toThrow('no-target');
+        expect(juanOf({ juan: [{ collection: 'qin', juan: [1, 1] }, { collection: 'han', juan: [1, 7] }] })).toBeNull();
+    });
     it('有一卷取不到时记 no-wiki', async () => {
         const t2 = { ...transport, getTextIndex: async (id: string) => (id === 'base' ? { chapters: [{ file: '005', title: '卷七至卷九' }] } : { chapters: [{ file: '007', title: '卷七' }, { file: '008', title: '卷八' }] }) };
         const r = await runCompare({ transport: t2, base: { id: 'base', key: 'default', chapter: '005' }, target: { id: 'kanripo' }, cells: baseCells, isVariant: null });
