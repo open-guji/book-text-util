@@ -241,6 +241,11 @@ def render(ctx, layout):
                 sec_indent[level] = indent
             out.append(cmd + "{" + body + "}")
         else:
+            # 段首抬头（「御定…」条目标题）：luatex-cn 的段落缩进、首行缩进不认负数，段首改出 \抬头
+            if first_indent is not None and first_indent < 0:
+                body, first_indent = rf"\抬头[{-first_indent}]" + body, None
+            elif first_indent is None and indent < 0:
+                body, indent = rf"\抬头[{-indent}]" + body, 0
             out.append(r"\begin{段落}[" + para_opt(indent, first_indent) + "]")
             out.append(body + "%")
             out.append(r"\end{段落}")
