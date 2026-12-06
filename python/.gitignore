@@ -1,0 +1,8 @@
+__pycache__/
+*.egg-info/
+build/
+dist/
+luatex-check/
+examples/**/*.aux
+examples/**/*.log
+examples/**/*-layout.json
