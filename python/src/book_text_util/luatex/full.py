@@ -117,8 +117,9 @@ def render(ctx, layout):
         h = para["heading"]
         opt, body = paragraph_tex(ctx, para)
         out.append(f"% p{para['page']}" + (f" 标题{len(h['mark'])}级" if h else ""))
-        if h and len(h["mark"]) == 1 and h.get("label"):
-            out.append(r"\章节标记{" + esc(h["label"]) + "}")      # 版心换卷名（\chapter 在正文里会出一列字）
+        marker = ctx.chapter_marker(para["cols"][0][1][:1]) if h and len(h["mark"]) == 1 else ""
+        if marker:
+            out.append(marker)                     # 版心换卷名（\chapter 在正文里会出一列字）
         cmd = {2: r"\section", 3: r"\subsection"}.get(len(h["mark"])) if h and ctx.opts.heading_style == "section" \
             else None
         if cmd:                                    # 二、三级标题走 luatex-cn 的标题样式

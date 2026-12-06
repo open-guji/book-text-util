@@ -23,6 +23,7 @@ class TexOptions:
     script: str = "orig"                 # orig 原书字；norm 通行繁体；simp 简体
     figures: bool = False                # 图片格出 \行内图（luatex-cn ≥ #257）；否则 □
     toc: bool = False                    # full：正文前出目录
+    toc_depth: int = 2                   # 目录收到几级标题
     n_column: int | None = None
     n_char: int | None = None
     spread: bool | None = None           # 对开扫描图拆两个半叶；None = 自动

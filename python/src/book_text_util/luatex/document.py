@@ -102,7 +102,10 @@ def build_tex(version_dir, chapters, opts):
     entries = vd.select(chapters) if isinstance(chapters, str) else list(chapters)
     chs, stats = prepare(vd, entries, opts)
     layout = resolve_layout(chs[0].char, opts)          # 版式按第一章量（全书版式一致）
+    meta = _meta(vd, chs, opts, layout)
     ctxs = [Ctx(ch, opts) for ch in chs]
+    for ctx in ctxs:
+        ctx.book_title = meta["title"]
     render = digital.render if opts.mode == "digital" else full.render
     bodies = []
     for ctx in ctxs:
@@ -112,8 +115,8 @@ def build_tex(version_dir, chapters, opts):
         bodies.append(body)
     body = ("\n\\换半页\n" if opts.mode == "digital" else "\n").join(bodies)   # 各章从新的半叶起
     if opts.toc and opts.mode == "full":
-        body = toc_tex(ctxs, opts.script) + "\n" + body
-    tex = preamble(opts, _meta(vd, chs, opts, layout), layout) + "\n" + body + "\n" + \
+        body = toc_tex(ctxs, opts.script, opts.toc_depth) + "\n" + body
+    tex = preamble(opts, meta, layout) + "\n" + body + "\n" + \
         r"\end{正文}" + "\n" + r"\end{document}" + "\n"
     overflow = [f"{c.file} {o}" for c in chs
                 for o in layout_overflow(c.char, layout.n_column, opts.pages, layout.spread_ncol)]

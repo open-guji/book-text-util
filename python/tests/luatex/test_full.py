@@ -4,7 +4,7 @@ import unittest
 
 from book_text_util.data.layout import PageLayout
 from book_text_util.luatex import full
-from book_text_util.luatex.toc import toc_tex
+from book_text_util.luatex.toc import toc_entries, toc_tex
 
 from ..helpers import ctx, load_fixture
 
@@ -76,3 +76,36 @@ class FullTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HeadingLabelTest(unittest.TestCase):
+    """一级标题没有 label 时从标题字推卷名（全唐文这类）；目录本身的条目不进目录页。"""
+
+    def make(self):
+        x = copy.deepcopy(X)
+        x["punct"]["punctuations"] = [p for p in x["punct"]["punctuations"] if p["kind"] != "break"] + [
+            {"anchor": "3:1:1", "mark": "#", "kind": "heading", "pos": "before"},
+            {"anchor": "3:1:7", "mark": "", "kind": "break"},
+            {"anchor": "3:2:3", "mark": "##", "kind": "heading", "pos": "before"},
+            {"anchor": "3:2:6", "mark": "", "kind": "break"}]
+        return x
+
+    def test_label_from_text(self):
+        c = ctx(self.make(), mode="full")
+        c.book_title = "子夏易傳"
+        i = c.L.index(c.ch.char["pages"][0]["columns"][0]["cells"][0])
+        self.assertEqual(c.volume_label(i), "十一卷")             # 去掉书名
+        c.book_title = "某書"
+        self.assertEqual(c.volume_label(i), "卷")                 # 不以书名开头：取「卷」字起
+        self.assertIn(r"\章节标记{卷}", full.render(c, NINE))
+
+    def test_catalog_not_in_toc(self):
+        x = self.make()
+        x["char"]["pages"][0]["columns"][0]["cells"][-1]["c"] = "錄"
+        x["char"]["pages"][0]["columns"][0]["cells"][-2]["c"] = "目"
+        c = ctx(x, mode="full")
+        self.assertTrue(c.is_catalog(0))
+        self.assertEqual(toc_entries(c), [])                      # 「…目錄」下的条目不进目录页
+        c2 = ctx(self.make(), mode="full")
+        self.assertEqual([lvl for lvl, _t in toc_entries(c2)], [1, 2])
+        self.assertEqual(toc_entries(c2, depth=1), [(1, "卷")])

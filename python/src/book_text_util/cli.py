@@ -40,7 +40,7 @@ def _opts(a, mode):
     return TexOptions(
         mode=mode, pages=parse_pages(a.pages), punct=not a.no_punct, punct_style=a.punct_style,
         entity=not a.no_entity, book_marks=a.book_marks, place_marks=a.place_marks,
-        heading_style=a.heading_style, script=a.script, figures=a.figures, toc=getattr(a, "toc", False),
+        heading_style=a.heading_style, script=a.script, figures=a.figures, toc=getattr(a, "toc", False), toc_depth=getattr(a, "toc_depth", 2),
         n_column=a.n_column, n_char=a.n_char, spread=None if a.spread == "auto" else a.spread == "yes",
         template=a.template, fonts=a.fonts, title=a.title, book_index=a.book_index)
 
@@ -118,6 +118,7 @@ def build_parser():
     g.add_argument("--chapter", required=True, help="章：02；多章 01,03 或 01-05；全书 all")
     g.add_argument("--mode", choices=("digital", "full"), required=True)
     g.add_argument("--toc", action="store_true", help="full：正文前出目录")
+    g.add_argument("--toc-depth", type=int, default=2, help="目录收到几级标题（缺省 2）")
     g.add_argument("-o", "--out", required=True)
     g.set_defaults(func=cmd_gen)
 
