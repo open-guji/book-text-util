@@ -76,7 +76,7 @@ def _cell(ctx, cell):
     return (cell, esc(pre), ctx.glyph_tex(cell), esc(post))
 
 
-def _jiazhu_items(ctx, rc):
+def _jiazhu_items(ctx, rc, n_char=None):
     """一列里的一段双行小注 → 右小列、左小列接起来的字（格内项）。
     排版引擎把小注从中间劈开（右小列取一半、单数时多一字），原书却不一定平分：小列中间留的空格照出
     `\空抬`，短的那一小列末尾补空格，好让引擎劈在原书的位置（「無卷數　浙江｜汪啟淑家藏本」）。"""
@@ -91,7 +91,11 @@ def _jiazhu_items(ctx, rc):
             g = next_grid(gc)
         lanes.append(items)
     a, b = lanes
-    if len(a) > len(b) + 1:                        # 含只有右小列的小注（「并序」两字排一小列）
+    if n_char and max(grid_of(c["a"]) for c in rc) >= n_char and len(a) > len(b):
+        # 小注写到列末、余下接到下一列：本列左小列要和右小列一样长（「…碑文幷｜序」幷在右小列、左小列空），
+        # 否则引擎把下一列的字也劈进这一列
+        b = b + [(None, "", r"\空抬{}", "")] * (len(a) - len(b))
+    elif len(a) > len(b) + 1:                        # 含只有右小列的小注（「并序」两字排一小列）
         b = b + [(None, "", r"\空抬{}", "")] * (len(a) - len(b) - 1)
     elif len(b) > len(a):
         a = a + [(None, "", r"\空抬{}", "")] * (len(b) - len(a))
@@ -162,7 +166,7 @@ def paragraph_tex(ctx, para, n_char=None):
                 pend_body.append((None, "", r"\空抬{}" * gap, ""))
             if kind == "jz":
                 flush_body()
-                pend_jz.extend(_jiazhu_items(ctx, rc))
+                pend_jz.extend(_jiazhu_items(ctx, rc, n_char))
                 g = next_grid(max(grid_of(c["a"]) for c in rc))
                 continue
             flush_jz()
