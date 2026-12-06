@@ -2,7 +2,7 @@
 import unittest
 
 from book_text_util.data.layout import PageLayout
-from book_text_util.luatex.verify import passed, verify_digital, verify_full
+from book_text_util.luatex.verify import passed, verify_columns, verify_digital, verify_full
 
 from ..helpers import chapter
 
@@ -27,6 +27,26 @@ def layout_json(chars, page_index=0):
 
 
 GOOD = [(0, 0, "天", None), (0, 1, "地", None), (0, 2, "玄", 1), (0, 2, "黃", 2), (1, -1, "聖", None)]
+
+
+class ColumnsTest(unittest.TestCase):
+    """分段版逐列对齐原书。"""
+
+    def test_aligned(self):
+        r = verify_columns(chapter({"char": CHAR}), layout_json(GOOD + [(0, 3, "。", None)]), NINE)
+        self.assertEqual((r["columns"], r["col_matched"], r["col_diffs"]), (2, 2, []))   # 句读不算
+
+    def test_shifted_column(self):
+        bad = GOOD[:4] + [(1, 0, "聖", None)]
+        r = verify_columns(chapter({"char": CHAR}), layout_json(bad), NINE)
+        self.assertEqual(r["col_matched"], 1)
+        self.assertEqual(r["col_diffs"], [("1", 2, "起-1 聖", "起1 聖")])
+
+    def test_leading_blank_halves(self):
+        """章首两个空白半叶生成时略去：原书第 3 个半叶对版面第 1 个半叶。"""
+        char = {"pages": [{"page": 1, "columns": []}, {"page": 2, "columns": []}] + CHAR["pages"]}
+        r = verify_columns(chapter({"char": char}), layout_json(GOOD), NINE)
+        self.assertEqual(r["col_matched"], 2)
 
 
 class VerifyTest(unittest.TestCase):

@@ -19,7 +19,7 @@ class DocumentTest(unittest.TestCase):
     def test_digital_header(self):
         r = build_tex(self.d, "01", TexOptions(mode="digital", title="子夏易傳"))
         self.assertIn(r"\documentclass[四库全书彩色]{ltc-guji-digital}", r.tex)
-        self.assertIn(r"\contentSetup{n-column=4, n-char-per-col=7}", r.tex)   # 从 char 量
+        self.assertIn(r"\contentSetup{n-column=4, n-char-per-col=12}", r.tex)   # 从 char 量（只数写满接下列的列）
         self.assertIn(r"\句读模式", r.tex)
         self.assertIn(r"\title{子夏易傳}", r.tex)
         self.assertTrue(r.tex.endswith("\\end{正文}\n\\end{document}\n"))

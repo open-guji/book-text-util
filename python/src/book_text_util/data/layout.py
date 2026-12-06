@@ -12,6 +12,7 @@ class PageLayout:
     n_column: int = 9          # 半叶列数
     n_char: int = 21           # 每列字数
     spread: bool = False       # 一张扫描图是整个对开叶（右半叶＋版心＋左半叶）
+    n_char_share: float = 1.0  # 量每列字数时众数所占比例（detect_layout 填）
 
     @property
     def spread_ncol(self):
@@ -19,23 +20,39 @@ class PageLayout:
         return self.n_column if self.spread else None
 
 
-def detect_layout(char):
-    """从 char 量版式：每半叶列数取各页最大列号的众数，每列字数取各列末格格号的众数。
-    一张扫描图是整个对开叶（列数为奇数且 ≥ 15，如 19 = 9 + 版心 + 9）时 spread，半叶列数 = (列数-1)/2。"""
-    ncols, grids = collections.Counter(), collections.Counter()
+def column_lengths(char, continued=None):
+    """各列末格格号的计数。continued(格) → 该格后面不分段：给了就只数「文字接到下一列」的列（写满的列），
+    标题、段末、目录条目之类的短列不算，量每列字数更准。"""
+    grids = collections.Counter()
+    for page in char.get("pages") or []:
+        for c in page.get("columns") or []:
+            cells = c.get("cells") or []
+            if cells and (continued is None or continued(cells[-1])):
+                grids[max(grid_of(x["a"]) for x in cells)] += 1
+    return grids
+
+
+def detect_layout(char, continued=None):
+    """从 char 量版式：每半叶列数取各页最大列号的众数，每列字数取各列末格格号的众数（见 column_lengths）。
+    一张扫描图是整个对开叶（列数为奇数且 ≥ 15，如 19 = 9 + 版心 + 9）时 spread，半叶列数 = (列数-1)/2。
+    返回的 PageLayout 另带 n_char_share：众数占所数列的比例，低（如两三截排的目录卷）说明本章量不准。"""
+    ncols = collections.Counter()
     for page in char.get("pages") or []:
         cs = [c["col"] for c in page.get("columns") or [] if c.get("cells")]
         if cs:
             ncols[max(cs)] += 1
-        for c in page.get("columns") or []:
-            g = [grid_of(x["a"]) for x in c.get("cells") or []]
-            if g:
-                grids[max(g)] += 1
+    grids = column_lengths(char, continued)
+    if continued is not None and not grids:
+        grids = column_lengths(char)
     ncol = ncols.most_common(1)[0][0] if ncols else 9
-    nchar = grids.most_common(1)[0][0] if grids else 21
+    nchar, top = grids.most_common(1)[0] if grids else (21, 1)
+    share = top / sum(grids.values()) if grids else 0.0
     if ncol >= 15 and ncol % 2 == 1:
-        return PageLayout((ncol - 1) // 2, nchar, True)
-    return PageLayout(ncol, nchar, False)
+        lay = PageLayout((ncol - 1) // 2, nchar, True)
+    else:
+        lay = PageLayout(ncol, nchar, False)
+    lay.n_char_share = share
+    return lay
 
 
 def halves(char, pages=None, spread_ncol=None):

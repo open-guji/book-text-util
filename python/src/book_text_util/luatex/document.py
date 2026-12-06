@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from ..data.bookindex import book_title
-from ..data.layout import PageLayout, detect_layout, layout_overflow
+from ..data.layout import PageLayout, column_lengths, detect_layout, layout_overflow
 from ..data.volume import VersionDir, format_pages
 from ..glyph import SCRIPTS, build_glyph_map, convert_text
 from . import digital, full
@@ -22,16 +22,45 @@ class TexResult:
     warnings: list = field(default_factory=list)
     overflow: list = field(default_factory=list)
     stats: list = field(default_factory=list)   # 字形转换统计 [(章, 异体归一格数, 简化格数)]
+    skipped_halves: int = 0                # full：第一章章首略去的空白半叶数（逐列核对时对齐用）
 
 
-def resolve_layout(char, opts):
-    """版式：选项给了用选项，没给从 char 量。"""
-    d = detect_layout(char)
+def _continued(ch):
+    """挂好层的章 → continued(格)：该格后不分段（文字接到下一列）。没挂层返回 None。"""
+    L = getattr(ch, "layers", None)
+    if L is None or not getattr(L, "breaks", None):
+        return None
+    return lambda cell: L.index(cell) not in L.breaks
+
+
+def book_n_char(vd, sample=5):
+    """全书的每列字数：均匀抽几章，数写满的列（见 column_lengths），取众数。"""
+    import collections
+    entries = vd.chapters_with_char()
+    if not entries:
+        return None
+    step = max(1, len(entries) // sample)
+    grids = collections.Counter()
+    for e in entries[::step][:sample]:
+        ch = vd.load(e)
+        ch.attach(punct=True, entity=False)
+        grids.update(column_lengths(ch.char, _continued(ch)))
+    return grids.most_common(1)[0][0] if grids else None
+
+
+def resolve_layout(ch, opts, vd=None):
+    """版式：选项给了用选项，没给从 char 量。ch：挂好层的章（Chapter）或 char dict。
+    本章量不准（每列字数的众数不到所数列的一半，如两三截排的目录卷）且给了 vd 时，每列字数改按全书量。"""
+    char = ch if isinstance(ch, dict) else ch.char
+    d = detect_layout(char, None if isinstance(ch, dict) else _continued(ch))
     ncol = opts.n_column or d.n_column
     spread = d.spread if opts.spread is None else opts.spread
     if spread and not d.spread and ncol >= 15:
         ncol = (ncol - 1) // 2
-    return PageLayout(ncol, opts.n_char or d.n_char, spread)
+    nchar = opts.n_char or d.n_char
+    if not opts.n_char and vd is not None and d.n_char_share < 0.5:
+        nchar = book_n_char(vd) or nchar
+    return PageLayout(ncol, nchar, spread)
 
 
 def prepare(vd, entries, opts):
@@ -101,7 +130,7 @@ def build_tex(version_dir, chapters, opts):
     vd = version_dir if isinstance(version_dir, VersionDir) else VersionDir(version_dir)
     entries = vd.select(chapters) if isinstance(chapters, str) else list(chapters)
     chs, stats = prepare(vd, entries, opts)
-    layout = resolve_layout(chs[0].char, opts)          # 版式按第一章量（全书版式一致）
+    layout = resolve_layout(chs[0], opts, vd)            # 版式按第一章量（全书版式一致）
     meta = _meta(vd, chs, opts, layout)
     ctxs = [Ctx(ch, opts) for ch in chs]
     for ctx in ctxs:
@@ -120,5 +149,7 @@ def build_tex(version_dir, chapters, opts):
         r"\end{正文}" + "\n" + r"\end{document}" + "\n"
     overflow = [f"{c.file} {o}" for c in chs
                 for o in layout_overflow(c.char, layout.n_column, opts.pages, layout.spread_ncol)]
-    return TexResult(tex=tex, layout=layout, chapters=chs, warnings=[w for c in chs for w in c.layers.warn],
-                     overflow=overflow, stats=stats)
+    warnings = [w for c in chs for w in c.layers.warn]
+    warnings += [f"{ctx.ch.file} 超格列装进填充文本框：{o}" for ctx in ctxs for o in ctx.overfull]
+    return TexResult(tex=tex, layout=layout, chapters=chs, warnings=warnings,
+                     overflow=overflow, stats=stats, skipped_halves=ctxs[0].skipped_halves)
