@@ -1,7 +1,7 @@
 """一章的渲染上下文：字形、图、专名线标、TeX 转义。digital、full 共用。"""
 from __future__ import annotations
 
-from ..data.cells import is_box
+from ..data.cells import is_box, is_jiazhu
 
 JUDOU_MARKS = set("。，、；：？！")          # 句读模式只认这些（画在字旁，不占格）
 _TEX_SPECIAL = {"\\": r"\textbackslash{}", "{": r"\{", "}": r"\}", "%": r"\%", "#": r"\#",
@@ -23,6 +23,7 @@ class Ctx:
         if opts.place_marks == "double":
             self.line_cmds["place"] = r"\地名号"
         self.drop_book_brackets = opts.book_marks == "wavy" and opts.entity
+        self.book_title = ""                   # 书名（build_tex 填）：推卷名时去掉标题里的书名
 
     # ── 字 ──
     def char(self, cell):
@@ -68,10 +69,44 @@ class Ctx:
         return self.wrap_entities(items) if self.opts.entity else "".join(p + c + q for _c, p, c, q in items)
 
     # ── 版心 ──
+    # ── 标题 ──
+    def heading_text(self, i):
+        """标题首格起到分段符为止的正文字（不含夹注），至多 31 字。"""
+        out = []
+        for c in self.L.cells[i:]:
+            if is_jiazhu(c):
+                break
+            out.append(self.char(c))
+            if self.L.index(c) in self.L.breaks or len(out) > 30:
+                break
+        return "".join(out)
+
+    def volume_label(self, i):
+        """一级标题的卷名（版心、目录用）：punct 给了 label 用 label；没有就从标题字推——
+        去掉开头的书名（「欽定全唐文卷一」→「卷一」，「欽定全唐文總目三」→「總目三」），
+        不以书名开头的取「卷」字起（「欽定四庫全書總目卷一」→「卷一」）；都不像卷名（如「太宗」）给 None。"""
+        h = self.L.headings.get(i) or {}
+        if h.get("label"):
+            return h["label"]
+        t = self.heading_text(i)
+        for title in (self.book_title, "欽定" + self.book_title, "钦定" + self.book_title):
+            if self.book_title and t.startswith(title) and len(t) > len(title):
+                return t[len(title):]
+        k = t.find("卷")
+        return t[k:] if k >= 0 else None
+
+    def is_catalog(self, i):
+        """一级标题是目录（「…目錄」「總目三」）：其下的二级标题是目录条目，不进目录页。"""
+        t = self.volume_label(i) or self.heading_text(i)
+        return any(w in t for w in ("目錄", "目录", "總目", "总目"))
+
+    # ── 版心 ──
     def chapter_marker(self, cells):
-        """一级标题（带 label）的首字 → `\\章节标记{卷名}`：版心换卷名，叶码从 1 重新起算。"""
+        """一级标题的首字 → `\章节标记{卷名}`：版心换卷名，叶码从 1 重新起算。"""
         for c in cells:
-            h = self.L.headings.get(self.L.index(c))
-            if h and len(h.get("mark", "")) == 1 and h.get("label"):
-                return r"\章节标记{" + esc(h["label"]) + "}"
+            i = self.L.index(c)
+            h = self.L.headings.get(i)
+            if h and len(h.get("mark", "")) == 1:
+                label = self.volume_label(i)
+                return r"\章节标记{" + esc(label) + "}" if label else ""
         return ""
