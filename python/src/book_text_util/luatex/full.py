@@ -16,26 +16,40 @@ from .context import JUDOU_MARKS, esc
 
 
 def paragraphs(ctx, layout):
-    """按读序把格切成段：[{heading, cols: [(列, [格…])…], page}]。段末 = punct 的分段符。对开扫描图跳过版心列。"""
+    """按读序把格切成段：[{heading, cols: [(列, [格…])…], page, start, end, mid_start}]。段末 = punct 的分段符。
+    start／end：段首、段末所在的（第几个半叶, 列号）；mid_start：段从列中起（上一段在同列结束）。对开扫描图跳过版心列。"""
     L = ctx.L
     paras, cur = [], None
-    for page, _half, page_cols, _mid in halves(ctx.ch.char, ctx.opts.pages, layout.spread_ncol):
+    for k, (page, half, page_cols, _mid) in enumerate(halves(ctx.ch.char, ctx.opts.pages, layout.spread_ncol)):
         for column in page_cols:
             cells = column.get("cells") or []
             if not cells:
                 continue
             seg = None
-            for c in cells:
+            for j, c in enumerate(cells):
                 i = L.index(c)
                 if cur is None:
-                    cur = {"heading": L.headings.get(i), "cols": [], "page": page["page"]}
+                    cur = {"heading": L.headings.get(i), "cols": [], "page": page["page"],
+                           "start": (k, column["col"]), "mid_start": c is not cells[0]}
                     paras.append(cur)
                     seg = None
                 if seg is None:
                     seg = (column, [])
                     cur["cols"].append(seg)
                 seg[1].append(c)
-                if i in L.breaks:
+                cur["end"] = (k, column["col"])
+                if i in L.breaks or j == len(cells) - 1 and cur.get("break_at_col_end"):
+                    tail = cells[j + 1:]
+                    if tail:
+                        # 分段在列中、同列后面还有字：原书接排（表文的分节、条目标题后的「内府藏本」小注、
+                        # 职名表），排版引擎却总是另起一列，所以接到本段、到列末再分段。
+                        # 分段落在专名中间的多半是数据错，记一条警告。
+                        cur["break_at_col_end"] = True
+                        e0, e1 = L.ent_of.get(i), L.ent_of.get(L.index(tail[0]))
+                        if e0 and e1 and e0[0] == e1[0]:
+                            L.warn.append(f"p{page['page']}{half} 第{column['col']}列：分段落在专名"
+                                          f"「{e0[1].get('text') or ''}」中间（{c['c']}|{tail[0]['c']}）")
+                        continue
                     cur, seg = None, None
     return paras
 
@@ -55,15 +69,38 @@ def _cell(ctx, cell):
     return (cell, esc(pre), ctx.glyph_tex(cell), esc(post))
 
 
-def paragraph_tex(ctx, para):
-    """一段 → (段落选项, 段落正文)。"""
+def _jiazhu_items(ctx, rc):
+    """一列里的一段双行小注 → 右小列、左小列接起来的字（格内项）。
+    排版引擎把小注从中间劈开（右小列取一半、单数时多一字），原书却不一定平分：小列中间留的空格照出
+    `\空抬`，短的那一小列末尾补空格，好让引擎劈在原书的位置（「無卷數　浙江｜汪啟淑家藏本」）。"""
+    start = min(grid_of(c["a"]) for c in rc)
+    lanes = []
+    for lane in ("jz_r", "jz_l"):
+        items, g = [], start
+        for c in sorted((c for c in rc if cell_lane(c) == lane), key=lambda c: grid_of(c["a"])):
+            gc = grid_of(c["a"])
+            items.extend([(None, "", r"\空抬{}", "")] * grid_dist(g, gc))
+            items.append(_cell(ctx, c))
+            g = next_grid(gc)
+        lanes.append(items)
+    a, b = lanes
+    if len(a) > len(b) + 1:                        # 含只有右小列的小注（「并序」两字排一小列）
+        b = b + [(None, "", r"\空抬{}", "")] * (len(a) - len(b) - 1)
+    elif len(b) > len(a):
+        a = a + [(None, "", r"\空抬{}", "")] * (len(b) - len(a))
+    return a + b
+
+
+def paragraph_tex(ctx, para, n_char=None):
+    """一段 → (缩进, 首行缩进（同缩进时 None）, 段落正文)。n_char：每列字数，给了才认「上一列没写满就换列」。"""
     cols = para["cols"]
     firsts = [grid_of(cells[0]["a"]) for _col, cells in cols]
     first_indent = indent_of(firsts[0])
     if cols[0][1][0] is not (cols[0][0].get("cells") or [None])[0]:
         first_indent = None                            # 段从列中起（上一段在同列结束）：不另设首行缩进
     rest = [indent_of(g) for g in firsts[1:]] or [first_indent if first_indent is not None else 0]
-    indent = collections.Counter(rest).most_common(1)[0][0]
+    # 段落缩进取续列起格的众数，抬头列（伸进天头）不算：抬头多的段（御纂、表文）众数会落到 -1
+    indent = collections.Counter([r for r in rest if r >= 0] or rest).most_common(1)[0][0]
     parts, pend_jz, pend_body = [], [], []    # 跨列的正文／夹注先攒着，整段接上再包专名，专名不在换列处断开
 
     def flush_jz():
@@ -76,18 +113,42 @@ def paragraph_tex(ctx, para):
             parts.append(ctx.join(pend_body))
             pend_body.clear()
 
+    prev_last = None
     for ci, (_column, cells) in enumerate(cols):
         g0 = grid_of(cells[0]["a"])
-        if ci > 0 and indent_of(g0) < indent:          # 段内提行抬头（ci>0 的段落片都从列首开始）
+        short = prev_last is not None and n_char and prev_last < n_char
+        prev_last = max(grid_of(c["a"]) for c in cells)
+        if ci > 0 and (indent_of(g0) < indent or short):
+            # 段内提行抬头，或上一列没写满就换列（表文在抬头字前提行、平抬）：照原书在这里另起一列、定起格
+            # （ci>0 的段落片都从列首开始）
             flush_jz()
             flush_body()
             parts.append(rf"\抬头[{-indent_of(g0)}]")
+        elif ci > 0 and indent_of(g0) > indent:        # 续列列首比段落缩进低：列首留空，补空格
+            pend_body.append((None, "", r"\空抬{}" * (indent_of(g0) - indent), ""))
         g = g0
-        for kind, rc in runs(cells):
+        if n_char and prev_last > n_char and all(cell_lane(c) == "main" for c in cells):
+            # 超格的列（职名表等原书挤排、一列多过每列字数）：整列装进填充文本框，压在本列，不挤到下一列
+            flush_jz()
+            flush_body()
+            items = []
+            for c in cells:
+                gc = grid_of(c["a"])
+                if grid_dist(g, gc) > 0 and items:
+                    items.append((None, "", r"\空抬{}" * grid_dist(g, gc), ""))
+                items.append(_cell(ctx, c))
+                g = next_grid(gc)
+            parts.append(rf"\填充文本框[{n_char - max(indent_of(g0), 0)}]{{" + ctx.join(items) + "}")
+            ctx.overfull.append(f"p{para['page']} 第{_column['col']}列（{len(cells)} 字）")
+            continue
+        for ri, (kind, rc) in enumerate(runs(cells)):
+            gap = grid_dist(g, min(grid_of(c["a"]) for c in rc))
+            if ri > 0 and gap > 0:                 # 两段之间列中留白（挪抬）；列首留白已由缩进表示
+                flush_jz()
+                pend_body.append((None, "", r"\空抬{}" * gap, ""))
             if kind == "jz":
                 flush_body()
-                ordered = [c for c in rc if cell_lane(c) == "jz_r"] + [c for c in rc if cell_lane(c) == "jz_l"]
-                pend_jz.extend(_cell(ctx, c) for c in ordered)
+                pend_jz.extend(_jiazhu_items(ctx, rc))
                 g = next_grid(max(grid_of(c["a"]) for c in rc))
                 continue
             flush_jz()
@@ -95,7 +156,7 @@ def paragraph_tex(ctx, para):
             for c in rc:
                 gc = grid_of(c["a"])
                 gap = grid_dist(g, gc)
-                if gap > 0 and items:            # 列中留白（挪抬）；列首留白已由缩进表示
+                if gap > 0 and items:            # 段内列中留白
                     items.append((None, "", r"\空抬{}" * gap, ""))
                 items.append(_cell(ctx, c))
                 g = next_grid(gc)
@@ -106,26 +167,63 @@ def paragraph_tex(ctx, para):
                 pend_body.extend(items)
     flush_body()
     flush_jz()
-    opt = f"indent={indent}" + (f", first-indent={first_indent}" if first_indent not in (None, indent) else "")
-    return opt, "".join(parts)
+    if first_indent == indent:
+        first_indent = None
+    return indent, first_indent, "".join(parts)
+
+
+def para_opt(indent, first_indent):
+    return f"indent={indent}" + (f", first-indent={first_indent}" if first_indent is not None else "")
+
+
+BLANK_COLUMN = r"\begin{段落}\空抬\end{段落}% 空列"
+
+
+def gap_tex(prev_end, start, ncol):
+    """上一段末（半叶, 列）到本段首之间原书留的空：整半叶空、半叶末空列出 `\换半页`，列空出空列。
+    排版引擎换段本来就另起一列，所以紧接的下一列不算空。"""
+    (pk, pc), (k, c) = prev_end, start
+    out = []
+    if k > pk:
+        if pc < ncol:
+            out.append(r"\换半页")
+        for _ in range(k - pk - 1):                # 整半叶空（空白页）：连着两个 \换半页 只换一次，中间垫一空列
+            out += [BLANK_COLUMN, r"\换半页"]
+        out.extend([BLANK_COLUMN] * (c - 1))
+    elif k == pk and c > pc + 1:
+        out.extend([BLANK_COLUMN] * (c - pc - 1))
+    return out
 
 
 def render(ctx, layout):
-    """一章 → 正文源码（不含文件头）。"""
+    """一章 → 正文源码（不含文件头）。段与段之间原书留的空列、空半叶照出，好让分段版与原书逐列对齐。"""
     out = []
-    for para in paragraphs(ctx, layout):
+    paras = paragraphs(ctx, layout)
+    # 章首的空白页（书衣、护叶的扫描图）不排；只留奇偶，好让正文仍从原书那一面（右／左半叶）起
+    k0 = paras[0]["start"][0] if paras else 0
+    ctx.skipped_halves = k0 - k0 % 2
+    prev_end = (ctx.skipped_halves - 1, layout.n_column)
+    sec_indent = {}                                # 标题级 → 当前 \sectionSetup 的缩进
+    for para in paras:
         h = para["heading"]
-        opt, body = paragraph_tex(ctx, para)
+        indent, first_indent, body = paragraph_tex(ctx, para, layout.n_char)
+        if not para["mid_start"]:
+            out.extend(gap_tex(prev_end, para["start"], layout.n_column))
+        prev_end = para["end"]
         out.append(f"% p{para['page']}" + (f" 标题{len(h['mark'])}级" if h else ""))
         marker = ctx.chapter_marker(para["cols"][0][1][:1]) if h and len(h["mark"]) == 1 else ""
         if marker:
             out.append(marker)                     # 版心换卷名（\chapter 在正文里会出一列字）
-        cmd = {2: r"\section", 3: r"\subsection"}.get(len(h["mark"])) if h and ctx.opts.heading_style == "section" \
-            else None
-        if cmd:                                    # 二、三级标题走 luatex-cn 的标题样式
+        level = len(h["mark"]) if h else 0
+        cmd = {2: r"\section", 3: r"\subsection"}.get(level) if ctx.opts.heading_style == "section" else None
+        if cmd and first_indent is None and not para["mid_start"]:
+            key = {2: "section-indent", 3: "subsection-indent"}[level]
+            if sec_indent.get(level) != indent:    # 标题缩进照原书量（luatex-cn 缺省 1、2 格）
+                out.append(rf"\sectionSetup{{{key}={indent}}}")
+                sec_indent[level] = indent
             out.append(cmd + "{" + body + "}")
         else:
-            out.append(r"\begin{段落}[" + opt + "]")
+            out.append(r"\begin{段落}[" + para_opt(indent, first_indent) + "]")
             out.append(body + "%")
             out.append(r"\end{段落}")
         out.append("")

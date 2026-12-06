@@ -13,7 +13,7 @@ import time
 
 from ..data.volume import VersionDir
 from .document import build_tex
-from .verify import passed, verify_digital, verify_full
+from .verify import passed, verify_columns, verify_digital, verify_full
 
 
 def compile_tex(tex_path, *, fonts_dir=None, timeout=1800):
@@ -49,6 +49,9 @@ def check_chapter(vd, entry, mode, opts, work, *, fonts_dir=None):
     verify = verify_digital if mode == "digital" else verify_full
     v = verify(r.chapters[0], lj, r.layout, pages=o.pages, skip_fig=o.figures and bool(r.chapters[0].figure_paths()))
     res.update(v, status="通过" if passed(v) else "有差异")
+    if mode == "full":                             # 分段版另逐列比对齐原书
+        res.update(verify_columns(r.chapters[0], lj, r.layout, pages=o.pages, skipped_halves=r.skipped_halves,
+                                  skip_fig=o.figures and bool(r.chapters[0].figure_paths())))
     with open(base + "-verify.json", "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
     return res
@@ -63,6 +66,8 @@ def summary_line(r):
             detail += "；char 版式溢出：" + "；".join(r["overflow"][:3])
     else:
         detail = f"{r['chars']} 字，缺 {sum(r['missing'].values())}，多出非标点 {sum(r['extra'].values())}"
+        if "columns" in r:
+            detail += f"；逐列对齐原书 {r['col_matched']} / {r['columns']} 列"
     return f"| {r['chapter']} | {r['mode']} | {r['status']} | {r['pages']} 页，{r['seconds']} 秒 | {detail} |"
 
 
@@ -83,6 +88,10 @@ def check_book(version_dir, opts, work, *, chapters="all", modes=("digital", "fu
             out(f"\n{r['chapter']} {r['mode']} 前 {len(r['diffs'])} 处差异：")
             for d in r["diffs"]:
                 out("  半叶{} 列{} 格{} 小列{}：char「{}」版面「{}」".format(*d))
+        if r.get("col_diffs"):
+            out(f"\n{r['chapter']} {r['mode']} 前 {len(r['col_diffs'])} 列没对齐原书：")
+            for d in r["col_diffs"]:
+                out("  {} 第{}列\n    原书 {}\n    排出 {}".format(*d))
         if r.get("log"):
             out(f"\n{r['chapter']} {r['mode']} 编译日志末尾：\n{r['log']}")
     return results

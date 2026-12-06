@@ -49,6 +49,15 @@ class LayoutTest(unittest.TestCase):
         lay = detect_layout({"pages": [spread_page()]})
         self.assertEqual((lay.n_column, lay.n_char, lay.spread), (9, 1, True))
 
+    def test_detect_full_columns_only(self):
+        """只数写满接下列的列：短列（标题、段末、目录条目）多也量得准。"""
+        cols = [{"col": 1, "cells": [{"a": f"1:1:{g}", "c": "甲"} for g in range(1, 6)]}] + \
+               [{"col": n, "cells": [{"a": f"1:{n}:1", "c": "乙"}]} for n in range(2, 5)]
+        char = {"pages": [{"page": 1, "columns": cols}]}
+        self.assertEqual(detect_layout(char).n_char, 1)
+        lay = detect_layout(char, continued=lambda c: c["a"] == "1:1:5")
+        self.assertEqual((lay.n_char, lay.n_char_share), (5, 1.0))
+
     def test_halves(self):
         hs = list(halves({"pages": [spread_page()]}, None, 9))
         self.assertEqual([h[1] for h in hs], ["a", "b"])

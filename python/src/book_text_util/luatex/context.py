@@ -24,6 +24,8 @@ class Ctx:
             self.line_cmds["place"] = r"\地名号"
         self.drop_book_brackets = opts.book_marks == "wavy" and opts.entity
         self.book_title = ""                   # 书名（build_tex 填）：推卷名时去掉标题里的书名
+        self.skipped_halves = 0                # full：章首略去的空白半叶数（偶数），核对时原书半叶号减去它
+        self.overfull = []                     # full：装进填充文本框的超格列（原书挤排），build_tex 报出
 
     # ── 字 ──
     def char(self, cell):

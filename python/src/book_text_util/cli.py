@@ -62,14 +62,14 @@ def cmd_gen(a):
 
 def cmd_verify(a):
     from .luatex.document import prepare, resolve_layout
-    from .luatex.verify import passed, verify_digital, verify_full
+    from .luatex.verify import passed, verify_columns, verify_digital, verify_full
     opts = _opts(a, a.mode)
     vd = VersionDir(a.version_dir)
     entries = vd.select(a.chapter)
     if len(entries) != 1:
         raise SystemExit("verify 只认一章")
     chs, _ = prepare(vd, entries, opts)
-    layout = resolve_layout(chs[0].char, opts)
+    layout = resolve_layout(chs[0], opts, vd)
     with open(a.layout_json, encoding="utf-8") as f:
         lj = json.load(f)
     skip_fig = opts.figures and bool(chs[0].figure_paths())
@@ -83,6 +83,10 @@ def cmd_verify(a):
         v = verify_full(chs[0], lj, layout, pages=opts.pages, skip_fig=skip_fig)
         print(f"逐字核对：char {v['chars']} 字，版面缺 {sum(v['missing'].values())} 字，"
               f"多出非标点 {sum(v['extra'].values())} 字")
+        v.update(verify_columns(chs[0], lj, layout, pages=opts.pages, skip_fig=skip_fig))
+        print(f"逐列对齐原书：{v['col_matched']} / {v['columns']} 列")
+        for d in v["col_diffs"]:
+            print("  {} 第{}列\n    原书 {}\n    排出 {}".format(*d))
     if a.out:
         with open(a.out, "w", encoding="utf-8") as f:
             json.dump(v, f, ensure_ascii=False, indent=1)
