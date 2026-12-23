@@ -130,6 +130,11 @@ def _jiazhu_items(ctx, rc, n_char=None):
     return a + b
 
 
+def _squeeze(tex, n):
+    """整列压紧：这段正文的格高 = 列高 ÷ n（需 luatex-cn 的 \\样式[n-char-per-col]）；n 为 None 不包。"""
+    return rf"\样式[n-char-per-col={n}]{{{tex}}}" if n else tex
+
+
 def _dense_rows(rc, n_char, tail=0):
     """夹注比正文密的列（原书这一页夹注字小、挤得下更多行，如脈經卷一 13 页「伏脉」条夹注 13 行放进 9 个整格）：
     夹注从第 s 格起写到第 e 格，e 超过每列字数 n_char 时，这段夹注每小列行数 = n_char × 行数 ÷ 剩下的格数（进一位），
@@ -206,15 +211,22 @@ def paragraph_tex(ctx, para, n_char=None):
             parts.append(rf"\填充文本框[{n_char - max(indent_of(g0), 0)}]{{" + ctx.join(items) + "}")
             ctx.overfull.append(f"p{para['page']} 第{_column['col']}列（{len(cells)} 字）")
             continue
+        # 超格列里夹着夹注（脈經卷二 69 页：正文 21 字 + 夹注 2 格，共 23 格压在 20 字的列高里）：
+        # 整列等比压紧，正文用 \样式[n-char-per-col=N]、夹注用 \夹注[n-char-per-col=N]，N 比最大格号多留 1 格，
+        # 吸收引擎在夹注前后各留的余量；纯正文的超格列另走上面的填充文本框
+        sq = prev_last + 1 if n_char and prev_last > n_char and any(cell_lane(c) in ("jz_r", "jz_l") for c in cells) else None
         col_runs = runs(cells)
+        if sq and any(k == "jz" and _dense_rows(rc, n_char, sum(len(r2) for k2, r2 in col_runs[i + 1:] if k2 == "main"))
+                      for i, (k, rc) in enumerate(col_runs)):
+            sq = None                                   # 夹注自己已经比正文密（上面的夹注密列办法能放下），不再整列压
         for ri, (kind, rc) in enumerate(col_runs):
             gap = grid_dist(g, min(grid_of(c["a"]) for c in rc))
             if ri > 0 and gap > 0:                 # 两段之间列中留白（挪抬）；列首留白已由缩进表示
                 flush_jz()
-                pend_body.append((None, "", r"\空抬{}" * gap, ""))
+                pend_body.append((None, "", _squeeze(r"\空抬{}" * gap, sq), ""))
             if kind == "jz":
                 flush_body()
-                need = _dense_rows(rc, n_char, sum(len(r2) for k2, r2 in col_runs[ri + 1:] if k2 == "main"))
+                need = sq or _dense_rows(rc, n_char, sum(len(r2) for k2, r2 in col_runs[ri + 1:] if k2 == "main"))
                 if pend_jz and need != jz_opt[0]:
                     flush_jz()                      # 本列夹注行距与上一列不同，各出一个 \夹注
                 jz_opt[0] = need
@@ -233,6 +245,8 @@ def paragraph_tex(ctx, para, n_char=None):
             if kind == "solo":
                 flush_body()
                 parts.append(r"\单行夹注{" + ctx.join(items) + "}")
+            elif sq:
+                pend_body.append((None, "", _squeeze(ctx.join(items), sq), ""))
             else:
                 pend_body.extend(items)
     flush_body()

@@ -25,5 +25,12 @@ class DenseRowsTest(unittest.TestCase):
         self.assertIsNone(_dense_rows(_jz(12, 24), None))
 
 
+class SqueezeTest(unittest.TestCase):
+    def test_squeeze_wrap(self):
+        from book_text_util.luatex.full import _squeeze
+        self.assertEqual(_squeeze("甲乙", 24), r"\样式[n-char-per-col=24]{甲乙}")
+        self.assertEqual(_squeeze("甲乙", None), "甲乙")
+
+
 if __name__ == "__main__":
     unittest.main()
