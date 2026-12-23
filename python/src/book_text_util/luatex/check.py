@@ -11,6 +11,7 @@ import re
 import subprocess
 import time
 
+from ..data.cells import FormatError
 from ..data.volume import VersionDir
 from .document import build_tex
 from .verify import passed, verify_columns, verify_digital, verify_full
@@ -34,7 +35,11 @@ def compile_tex(tex_path, *, fonts_dir=None, timeout=1800):
 def check_chapter(vd, entry, mode, opts, work, *, fonts_dir=None):
     """一章一种版：生成、编译、核对。→ 结果 dict（status：通过／有差异／编译失败）。"""
     o = dataclasses.replace(opts, mode=mode)
-    r = build_tex(vd, [entry], o)
+    try:
+        r = build_tex(vd, [entry], o)
+    except FormatError as e:                       # char 里有不认识的写法：这一章记数据问题，不拖垮整本
+        return {"chapter": entry["file"], "mode": mode, "overflow": [], "pages": 0, "seconds": 0,
+                "status": "数据格式错误", "log": str(e)}
     base = os.path.join(work, f"{entry['file']}-{mode}")
     with open(base + ".tex", "w", encoding="utf-8", newline="\n") as f:
         f.write(r.tex)
@@ -60,6 +65,8 @@ def check_chapter(vd, entry, mode, opts, work, *, fonts_dir=None):
 def summary_line(r):
     if r["status"] == "编译失败":
         detail = "编译失败"
+    elif r["status"] == "数据格式错误":
+        detail = "char 格式错误：" + r["log"]
     elif r["mode"] == "digital":
         detail = f"{r['matched']} / {r['cells']} 格（{r['matched'] / max(r['cells'], 1):.2%}），版面多出 {r['extra']} 格"
         if r.get("overflow"):
