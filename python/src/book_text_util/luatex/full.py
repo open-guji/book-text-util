@@ -162,6 +162,7 @@ def paragraph_tex(ctx, para, n_char=None):
             flush_body()
             parts.append(rf"\抬头[{-indent_of(g0)}]")
         elif ci > 0 and indent_of(g0) > indent:        # 续列列首比段落缩进低：列首留空，补空格
+            flush_jz()                                  # 上一列的夹注先收口，空格才落在本列列首，不跑到夹注前面
             pend_body.append((None, "", r"\空抬{}" * (indent_of(g0) - indent), ""))
         g = g0
         if n_char and prev_last > n_char and all(cell_lane(c) == "main" for c in cells):
