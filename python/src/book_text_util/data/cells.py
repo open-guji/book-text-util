@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 
-_KEY = re.compile(r"^(\d+):(\d+):(-?[1-9]\d*)([ab]?)$")
+_KEY = re.compile(r"^(\d+):(\d+):(-?[1-9]\d*)([ab]{0,2})$")
 BOX = "□"
 
 
@@ -15,10 +15,12 @@ class FormatError(ValueError):
 
 
 def parse_key(a):
-    """"7:1:3a" → (页 7, 列 1, 格 3, 小列 "a")；小列没有时为 ""。"""
+    """"7:1:3a" → (页 7, 列 1, 格 3, 小列 "a")；小列没有时为 ""。
+    夹注里再夹双行小注（嵌套，char v0.7，open-guji-cv doc/design/夹注嵌套小注坐标.md）的小列是两个字母，
+    从外往里写：「5ba」＝外层左行里的嵌套小注的右行。"""
     m = _KEY.match(a)
     if not m:
-        raise FormatError(f"格位 {a!r} 不合 页:列:格[ab]")
+        raise FormatError(f"格位 {a!r} 不合 页:列:格[ab]{0,2}")
     return int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4)
 
 
@@ -54,11 +56,17 @@ def cell_lane(cell):
     if lane:
         return lane
     a = cell["a"]
-    if a.endswith("a"):
+    ab = parse_key(a)[3]
+    if ab[:1] == "a":                                  # 嵌套小注（两个字母）按外层那一行算
         return "jz_r"
-    if a.endswith("b"):
+    if ab[:1] == "b":
         return "jz_l"
     return "main"
+
+
+def is_nested(cell):
+    """嵌套小注（夹注里再夹的双行小注）：小列有两个字母。"""
+    return len(parse_key(cell["a"])[3]) == 2
 
 
 def is_jiazhu(cell):

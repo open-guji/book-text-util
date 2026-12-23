@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import collections
 
-from ..data.cells import cell_lane, grid_dist, grid_of, indent_of, next_grid, runs
+from ..data.cells import cell_lane, grid_dist, grid_of, indent_of, is_nested, next_grid, runs
 from ..data.layout import halves
 from .context import JUDOU_MARKS, esc
 
@@ -103,9 +103,18 @@ def _jiazhu_items(ctx, rc, n_char=None):
     lanes = []
     for lane in ("jz_r", "jz_l"):
         items, g = [], start
-        for c in sorted((c for c in rc if cell_lane(c) == lane), key=lambda c: grid_of(c["a"])):
+        lane_cells = [c for c in rc if cell_lane(c) == lane]
+        if not any(is_nested(c) for c in lane_cells):
+            lane_cells.sort(key=lambda c: grid_of(c["a"]))
+        # 含嵌套小注（夹注里再夹双行小注）的一行：cells 数组顺序就是读序，不按格号排；
+        # 嵌套小注 luatex-cn 排不了双行套双行，先按外层这一行顺着排成小字，嵌套段后外层接着数（起始格＋较长那行的字数）
+        for c in lane_cells:
             gc = grid_of(c["a"])
-            items.extend([(None, "", r"\空抬{}", "")] * grid_dist(g, gc))
+            if is_nested(c):
+                items.append(_cell(ctx, c))
+                g = max(g, next_grid(gc))
+                continue
+            items.extend([(None, "", r"\空抬{}", "")] * max(grid_dist(g, gc), 0))
             items.append(_cell(ctx, c))
             g = next_grid(gc)
         lanes.append(items)

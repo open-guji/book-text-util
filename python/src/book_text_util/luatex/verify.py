@@ -29,7 +29,7 @@ def verify_digital(chapter, layout_json, layout, *, pages=None, skip_fig=False):
                 if skip_fig and c.get("fig") is not None:
                     continue                               # 行内图在 layout 里没有字
                 _p, _c, g, ab = parse_key(c["a"])
-                sub = {"a": 1, "b": 2}.get(ab)
+                sub = {"a": 1, "b": 2}.get(ab[:1])
                 if c.get("lane") == "solo":
                     sub = 1                                # 单行夹注在 luatex-cn 版面里记作右小列
                 want[(k, col["col"], g, sub)] = _want_char(chapter, c)
@@ -118,7 +118,7 @@ def verify_columns(chapter, layout_json, layout, *, pages=None, skip_fig=False, 
                 if skip_fig and c.get("fig") is not None:
                     continue
                 _p, _c, g, ab = parse_key(c["a"])
-                sub = 1 if c.get("lane") == "solo" else {"a": 1, "b": 2}.get(ab)
+                sub = 1 if c.get("lane") == "solo" else {"a": 1, "b": 2}.get(ab[:1])
                 want.append((g, sub, _want_char(chapter, c)))
             if not want:
                 continue

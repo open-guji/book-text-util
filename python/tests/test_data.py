@@ -25,6 +25,9 @@ class CellsTest(unittest.TestCase):
     def test_key(self):
         self.assertEqual(parse_key("7:1:3a"), (7, 1, 3, "a"))
         self.assertEqual(parse_key("7:1:-1"), (7, 1, -1, ""))
+        self.assertEqual(parse_key("17:1:5ba"), (17, 1, 5, "ba"))          # 夹注嵌套小注（char v0.7）
+        self.assertEqual(cell_lane({"a": "17:1:5ba"}), "jz_l")             # 嵌套小注按外层那一行算
+        self.assertEqual(cell_lane({"a": "17:1:6aa"}), "jz_r")
         with self.assertRaises(FormatError):
             parse_key("7:1:0")
 
