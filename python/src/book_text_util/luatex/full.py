@@ -21,15 +21,32 @@ def paragraphs(ctx, layout):
     L = ctx.L
     paras, cur = [], None
     blank = 0                                       # 上一个有字的列之后、原书空着的列数
+    seen = False                                    # 前面已有有字的半叶
     for k, (page, half, page_cols, _mid) in enumerate(halves(ctx.ch.char, ctx.opts.pages, layout.spread_ncol)):
         prev_col = 0
+        filled = [c["col"] for c in page_cols if c.get("cells")]
+        if seen and not filled:
+            blank += layout.n_column                # 整个半叶空着：空一整个半叶的列数
+            continue
+        if seen:
+            # 本半叶第一个有字的列之前、列首空列照出（含 char 里明列的空列）；上一半叶末的空位已在上一半叶处理时记入
+            blank += max(filled[0] - 1, 0)
         for column in page_cols:
             cells = column.get("cells") or []
             if not cells:
-                blank += 1                          # char 里明列出来的空列
+                if not seen:
+                    blank += 1                      # 章首之前的空列
+                elif prev_col and column["col"] > filled[-1]:
+                    pass                            # 半叶末的空列：下面统一按「列数 - 末列号」算
+                elif prev_col:
+                    blank += 1                      # 两个有字的列之间 char 明列的空列
                 continue
-            blank += max(column["col"] - prev_col - 1, 0) if prev_col else 0   # 同半叶列号跳过的
+            if prev_col:
+                blank += max(column["col"] - prev_col - 1 - sum(1 for c2 in page_cols
+                             if not c2.get("cells") and prev_col < c2["col"] < column["col"]), 0)   # 列号跳过的（明列的空列上面已数）
             prev_col = column["col"]
+            if not seen:
+                seen = True
             seg = None
             for j, c in enumerate(cells):
                 i = L.index(c)
@@ -58,6 +75,8 @@ def paragraphs(ctx, layout):
                                           f"「{e0[1].get('text') or ''}」中间（{c['c']}|{tail[0]['c']}）")
                         continue
                     cur, seg = None, None
+        if prev_col:
+            blank += max(layout.n_column - prev_col, 0)   # 半叶末写不满（前言页每页 6 列、正文 9 列）：接排会把下一半叶的字顶进来，空位照出
     return paras
 
 
