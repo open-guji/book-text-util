@@ -16,6 +16,11 @@ class DenseRowsTest(unittest.TestCase):
         # 脈經卷一 13 页：正文 11 格，夹注 12～24 格共 13 行，剩 9 个整格 → 20×13÷9 进一位 = 29
         self.assertEqual(_dense_rows(_jz(12, 24), 20), 29)
 
+    def test_tail_main_after_note(self):
+        # 史記 03 页 88 第 4 列：夹注 1～21 行，列底还跟着正文「韓徵」2 字 → 21 行压进 19 格，21×21÷19 进一位 = 24
+        self.assertEqual(_dense_rows(_jz(1, 21), 21, tail=2), 24)
+        self.assertIsNone(_dense_rows(_jz(1, 19), 21, tail=2))   # 夹注+列底正文刚好放得下
+
     def test_no_n_char(self):
         self.assertIsNone(_dense_rows(_jz(12, 24), None))
 

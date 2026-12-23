@@ -130,7 +130,7 @@ def _jiazhu_items(ctx, rc, n_char=None):
     return a + b
 
 
-def _dense_rows(rc, n_char):
+def _dense_rows(rc, n_char, tail=0):
     """夹注比正文密的列（原书这一页夹注字小、挤得下更多行，如脈經卷一 13 页「伏脉」条夹注 13 行放进 9 个整格）：
     夹注从第 s 格起写到第 e 格，e 超过每列字数 n_char 时，这段夹注每小列行数 = n_char × 行数 ÷ 剩下的格数（进一位），
     用 \夹注[n-char-per-col=N] 压进本列；没超返回 None（照常，不另设）。"""
@@ -138,9 +138,10 @@ def _dense_rows(rc, n_char):
         return None
     gs = [grid_of(c["a"]) for c in rc]
     s, e = min(gs), max(gs)
-    if e <= n_char or s > n_char:
+    room = n_char - (s - 1) - tail      # 夹注能用的整格数：扣掉列首留空和列底还跟着的正文字（史記「韓徵」）
+    if e + tail <= n_char or room < 1 or s > n_char:
         return None
-    return -(-n_char * (e - s + 1) // (n_char - s + 1))
+    return -(-n_char * (e - s + 1) // room)
 
 
 def paragraph_tex(ctx, para, n_char=None):
@@ -205,14 +206,15 @@ def paragraph_tex(ctx, para, n_char=None):
             parts.append(rf"\填充文本框[{n_char - max(indent_of(g0), 0)}]{{" + ctx.join(items) + "}")
             ctx.overfull.append(f"p{para['page']} 第{_column['col']}列（{len(cells)} 字）")
             continue
-        for ri, (kind, rc) in enumerate(runs(cells)):
+        col_runs = runs(cells)
+        for ri, (kind, rc) in enumerate(col_runs):
             gap = grid_dist(g, min(grid_of(c["a"]) for c in rc))
             if ri > 0 and gap > 0:                 # 两段之间列中留白（挪抬）；列首留白已由缩进表示
                 flush_jz()
                 pend_body.append((None, "", r"\空抬{}" * gap, ""))
             if kind == "jz":
                 flush_body()
-                need = _dense_rows(rc, n_char)
+                need = _dense_rows(rc, n_char, sum(len(r2) for k2, r2 in col_runs[ri + 1:] if k2 == "main"))
                 if pend_jz and need != jz_opt[0]:
                     flush_jz()                      # 本列夹注行距与上一列不同，各出一个 \夹注
                 jz_opt[0] = need
