@@ -1,0 +1,24 @@
+"""夹注比正文密的列：逐列压进本列（\夹注[n-char-per-col=N]）。"""
+import unittest
+
+from book_text_util.luatex.full import _dense_rows
+
+
+def _jz(s, e):
+    return [{"a": f"1:1:{g}a"} for g in range(s, e + 1)]
+
+
+class DenseRowsTest(unittest.TestCase):
+    def test_normal_column_untouched(self):
+        self.assertIsNone(_dense_rows(_jz(12, 20), 20))        # 末格没超每列字数
+
+    def test_dense_column(self):
+        # 脈經卷一 13 页：正文 11 格，夹注 12～24 格共 13 行，剩 9 个整格 → 20×13÷9 进一位 = 29
+        self.assertEqual(_dense_rows(_jz(12, 24), 20), 29)
+
+    def test_no_n_char(self):
+        self.assertIsNone(_dense_rows(_jz(12, 24), None))
+
+
+if __name__ == "__main__":
+    unittest.main()

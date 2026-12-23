@@ -130,6 +130,19 @@ def _jiazhu_items(ctx, rc, n_char=None):
     return a + b
 
 
+def _dense_rows(rc, n_char):
+    """夹注比正文密的列（原书这一页夹注字小、挤得下更多行，如脈經卷一 13 页「伏脉」条夹注 13 行放进 9 个整格）：
+    夹注从第 s 格起写到第 e 格，e 超过每列字数 n_char 时，这段夹注每小列行数 = n_char × 行数 ÷ 剩下的格数（进一位），
+    用 \夹注[n-char-per-col=N] 压进本列；没超返回 None（照常，不另设）。"""
+    if not n_char:
+        return None
+    gs = [grid_of(c["a"]) for c in rc]
+    s, e = min(gs), max(gs)
+    if e <= n_char or s > n_char:
+        return None
+    return -(-n_char * (e - s + 1) // (n_char - s + 1))
+
+
 def paragraph_tex(ctx, para, n_char=None):
     """一段 → (缩进, 首行缩进（同缩进时 None）, 段落正文)。n_char：每列字数，给了才认「上一列没写满就换列」。"""
     cols = para["cols"]
@@ -142,10 +155,14 @@ def paragraph_tex(ctx, para, n_char=None):
     indent = collections.Counter([r for r in rest if r >= 0] or rest).most_common(1)[0][0]
     parts, pend_jz, pend_body = [], [], []    # 跨列的正文／夹注先攒着，整段接上再包专名，专名不在换列处断开
 
+    jz_opt = [None]                                 # 待出的这段夹注要不要另设每小列行数（本列夹注比正文密）
+
     def flush_jz():
         if pend_jz:
-            parts.append(r"\夹注{" + ctx.join(pend_jz) + "}")
+            opt = f"[n-char-per-col={jz_opt[0]}]" if jz_opt[0] else ""
+            parts.append(r"\夹注" + opt + "{" + ctx.join(pend_jz) + "}")
             pend_jz.clear()
+        jz_opt[0] = None
 
     def flush_body():
         if pend_body:
@@ -195,6 +212,10 @@ def paragraph_tex(ctx, para, n_char=None):
                 pend_body.append((None, "", r"\空抬{}" * gap, ""))
             if kind == "jz":
                 flush_body()
+                need = _dense_rows(rc, n_char)
+                if pend_jz and need != jz_opt[0]:
+                    flush_jz()                      # 本列夹注行距与上一列不同，各出一个 \夹注
+                jz_opt[0] = need
                 pend_jz.extend(_jiazhu_items(ctx, rc, n_char))
                 g = next_grid(max(grid_of(c["a"]) for c in rc))
                 continue
