@@ -7,7 +7,9 @@ from __future__ import annotations
 import re
 
 _KEY = re.compile(r"^(\d+):(\d+):(-?[1-9]\d*)([ab]{0,2})$")
-BOX = "□"
+BOX = "□"      # 阙字（lacuna）U+25A1
+FIG_BOX = "▣"  # 图片格（fig）U+25A3
+UNK_BOX = "〓"  # Unicode 未收/无法识别字（unk）U+3013
 
 
 class FormatError(ValueError):
