@@ -33,9 +33,13 @@ class Ctx:
         return self.ch.glyph.get(id(cell), cell["c"])
 
     def glyph_tex(self, cell):
-        """一格的字（不含标点）。图片格有图文件时出 \\行内图，否则同阙文出 \\缺字。"""
-        if cell.get("fig") is not None and cell["fig"] in self.figs:
-            return r"\行内图{" + self.figs[cell["fig"]] + "}"
+        """一格的字（不含标点）。图片格有图文件时出 \\行内图，否则出 ▣；无法识别字出 〓；阙文出 \\缺字。"""
+        if cell.get("fig") is not None:
+            if cell["fig"] in self.figs:
+                return r"\行内图{" + self.figs[cell["fig"]] + "}"
+            return "▣"
+        if cell.get("unk") is not None:
+            return "〓"
         if is_box(cell):
             return r"\缺字{}"
         return esc(self.char(cell))
